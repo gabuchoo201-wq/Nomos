@@ -8,6 +8,12 @@
   <!-- Tailwind CSS vía CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
 
+  <!-- Supabase JS vía CDN -->
+  <!-- ⚠️  SEGURIDAD: Esta llave es visible para cualquiera que vea el código fuente.
+       Antes de subir a GitHub público, activa Row Level Security (RLS) en tu tabla
+       "cuentas" dentro del panel de Supabase → Authentication → Policies.          -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
   <!-- IBM Plex Mono (tipografía para números financieros) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -271,7 +277,10 @@
           <div class="border border-nomos-border bg-nomos-surface p-6" style="flex:2;">
             <div style="font-size:8px; letter-spacing:.22em; text-transform:uppercase; color:#383838; margin-bottom:12px;">Saldo Disponible</div>
             <div class="font-mono" style="font-size:34px; font-weight:300; color:#E8E8E8; line-height:1;">
-              $4,872,340<span style="font-size:17px; color:#2E2E2E;">.00</span>
+              <span id="saldo-display" style="transition: opacity 0.4s;">
+                <!-- El saldo real se inyecta desde Supabase al cargar la página -->
+                <span style="font-size:14px; color:#2A2A2A; letter-spacing:.14em;">Cargando...</span>
+              </span>
             </div>
             <div class="flex items-center gap-4 mt-5">
               <div>
@@ -475,6 +484,64 @@
   <script>
 
     /* ════════════════════════════════════════════════════
+       SUPABASE — Configuración del cliente
+       ⚠️  Asegúrate de tener RLS activo en la tabla "cuentas"
+           antes de subir este archivo a un repositorio público.
+           Panel Supabase → Table Editor → cuentas → RLS → Enable
+    ════════════════════════════════════════════════════ */
+    const SUPABASE_URL     = "https://irzsscutertbpnzzridy.supabase.co";
+    const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlyenNzY3V0ZXJ0YnBuenpyaWR5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg1MjE3NjksImV4cCI6MjA5NDA5Nzc2OX0.GOLRYH9fGJkVWp1IZ-xUCEzM2y0aBzKNmXOYxTNsM3I";
+
+    /* Creamos el cliente de Supabase usando la librería que cargamos en el <head> */
+    const { createClient } = supabase;
+    const supabaseClient   = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    /* ────────────────────────────────────────────────────
+       cargarSaldo()
+       1. Busca en la tabla "cuentas" la fila donde nombre = 'Gabriel'
+       2. Multiplica saldo_real × multiplicador
+       3. Formatea el resultado como número con separador de miles
+       4. Lo inyecta en el elemento con id="saldo-display"
+    ──────────────────────────────────────────────────── */
+    async function cargarSaldo() {
+      const display = document.getElementById("saldo-display");
+
+      try {
+        /* Hacemos la consulta a Supabase */
+        const { data, error } = await supabaseClient
+          .from("cuentas")                  /* tabla */
+          .select("saldo_real, multiplicador") /* columnas que necesitamos */
+          .eq("nombre", "Gabriel")           /* WHERE nombre = 'Gabriel' */
+          .single();                         /* esperamos exactamente 1 fila */
+
+        /* Si Supabase devuelve un error (tabla no existe, sin permisos, etc.) */
+        if (error) throw error;
+
+        /* Calculamos el saldo final */
+        const saldoFinal = data.saldo_real * data.multiplicador;
+
+        /* Formateamos el número: separador de miles con coma, 2 decimales */
+        const partes    = saldoFinal.toFixed(2).split(".");
+        const entero    = partes[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+        const decimales = partes[1];
+
+        /* Inyectamos el resultado en el DOM con el estilo original */
+        display.style.opacity = "0";
+        setTimeout(() => {
+          display.innerHTML = `$${entero}<span style="font-size:17px; color:#2E2E2E;">.${decimales}</span>`;
+          display.style.opacity = "1";
+        }, 250);
+
+      } catch (err) {
+        /* Si algo falla, mostramos un mensaje discreto en lugar de romperse */
+        console.error("Nomos · Error al cargar saldo:", err.message);
+        display.innerHTML = `<span style="font-size:12px; color:#C0392B; letter-spacing:.1em;">ERROR DE CONEXIÓN</span>`;
+        mostrarToast("✕  No se pudo conectar con la base de datos");
+      }
+    }
+
+
+    /* ════════════════════════════════════════════════════
        DATOS DE LA APLICACIÓN
        (En un proyecto real vendrían de una API)
     ════════════════════════════════════════════════════ */
@@ -675,6 +742,7 @@
     document.addEventListener("DOMContentLoaded", function () {
       renderTransacciones();
       renderSistemas();
+      cargarSaldo(); /* ← Conecta con Supabase y actualiza el Saldo Disponible */
     });
 
   </script>
